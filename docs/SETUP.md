@@ -1,0 +1,42 @@
+# Server setup
+
+Everything here uses free plans. Do not add a payment card to any of these accounts.
+
+## 1. Create the accounts
+1. **Supabase:** new project on the Free plan. Save the database password somewhere safe.
+2. **Groq:** new account on the Free plan. Turn on Zero Data Retention in the data settings, then create an API key.
+3. **Cloudflare:** free account, for the website in `web/`.
+
+## 2. Publish the website
+1. In `web/config.js`, fill in the project URL and the publishable key. Both are public values.
+2. In `web/privacy.html` and `web/terms.html`, replace `CONTACT-EMAIL`.
+3. In Cloudflare, create a Pages project by uploading the `web` folder. Note the address it gives you.
+
+## 3. Deploy the server
+Copy `supabase/.env.example` to `supabase/.env` and fill in:
+- `GROQ_API_KEY`: the key from Groq
+- `CRON_SECRET`: a long random string you make up
+
+`.env` is ignored by git. Never send it in a chat. Then, from the project folder:
+
+```
+npx supabase login
+npx supabase link --project-ref YOUR-PROJECT-REF
+npx supabase db push
+npx supabase secrets set --env-file supabase/.env
+npx supabase functions deploy --use-api
+```
+
+Last, open `supabase/scheduler.sql`, replace both placeholders, and run it in the Supabase SQL editor. Do not save the filled-in copy.
+
+## 4. Sign-in settings (Supabase dashboard, Authentication)
+- **URL configuration:** Site URL is the Cloudflare address. Add `https://YOUR-SITE/reset/` to the redirect URLs.
+- **OAuth Server:** enable it, set the authorization path to `/oauth/consent/`, and allow dynamic client registration.
+- **Email:** the built-in email service sends only a few messages an hour. For judging, either turn off "Confirm email" or create the judges' accounts in advance.
+
+## 5. App settings
+Copy `app/env.example.json` to `app/env.json` and fill in the project URL, publishable key and website address.
+
+## Good to know
+- Free Supabase projects pause after a week without use. Open the app a day before the pitch.
+- The server's service key is never needed on a phone, on the website or in this repository.

@@ -1,0 +1,18 @@
+:root { color-scheme: light dark; --bg: #f6f5f1; --card: #fff; --ink: #1c2321; --soft: #5b6663; --line: #d9dcd6; --accent: #0f6b5c; --on: #fff }
+@media (prefers-color-scheme: dark) { :root { --bg: #111614; --card: #1a211f; --ink: #eef2ef; --soft: #a3b0ab; --line: #33403b; --accent: #6fd3bd; --on: #06231d } }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 system-ui, sans-serif }
+main { max-width: 40rem; margin: 0 auto; padding: 2.5rem 1.25rem }
+main.narrow { max-width: 27rem }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem }
+h2 { font-size: 1.1rem; margin: 2rem 0 .4rem }
+.soft { color: var(--soft) } a { color: var(--accent) }
+label { display: block; margin: 1rem 0 .3rem; font-weight: 600 }
+input, button { width: 100%; min-height: 48px; border-radius: 10px; font: inherit; padding: .6rem .9rem }
+input { border: 1px solid var(--line); background: var(--card); color: var(--ink) }
+button { margin-top: 1rem; border: 1px solid var(--accent); background: var(--accent); color: var(--on); font-weight: 600; cursor: pointer }
+button.plain { background: transparent; color: var(--accent) }
+button:disabled { opacity: .55; cursor: wait }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+[role=alert]:not(:empty) { margin-top: 1rem; padding: .7rem .9rem; border: 1px solid #b3402e; border-radius: 10px }
+[hidden] { display: none !important } code { overflow-wrap: anywhere }

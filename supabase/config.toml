@@ -1,0 +1,11 @@
+project_id = "memora"
+
+[functions.process]
+verify_jwt = false   # checked in code: user token, or the scheduler's secret
+[functions.chat]
+verify_jwt = false   # checked in code
+[functions.mcp]
+verify_jwt = false   # must answer 401 with OAuth discovery details itself
+
+[functions.delete-account]
+verify_jwt = false   # checked in code

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect to MEMORA AI</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="narrow">
+  <p id="loading" class="soft">Loading…</p>
+  <form id="signin" hidden>
+    <h1>Sign in to MEMORA AI</h1>
+    <p class="soft">An AI assistant wants to connect to your memories. Sign in to review the request.</p>
+    <label for="email">Email</label><input id="email" type="email" autocomplete="username" required>
+    <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+    <button>Sign in</button>
+  </form>
+  <section id="review" hidden>
+    <h1>Let <span id="client"></span> read your memories?</h1>
+    <p>It will be able to read transcripts, summaries and tasks in <strong>all your workspaces</strong>, personal and business.</p>
+    <p>It cannot change or delete anything, or hear your audio. What it reads is sent to that assistant and handled under its own privacy policy.</p>
+    <p class="soft">Signed in as <span id="who"></span>. You will be returned to <code id="target"></code>. Only continue if you started this.</p>
+    <button id="allow">Allow read-only access</button>
+    <button id="deny" class="plain">Don't allow</button>
+    <button id="switch" class="plain">Use a different account</button>
+  </section>
+  <div id="error" role="alert"></div>
+</main>
+<script src="/supabase.js"></script><script src="/config.js"></script><script src="/oauth/consent/consent.js"></script>
+</body>
+</html>
