@@ -109,8 +109,8 @@ test('Cloudflare is asked first; Groq only when it fails, is cut off or has run 
 })
 test('speaker labels are shown to the AI only when there are several voices', () => {
   const l = (idx, speaker) => ({ idx, speaker, text: 'hi' })
-  assert.match(extractInput([l(0, 1), l(1, 2)], 'd'), /\[1\] Speaker 2: hi/)
-  assert.doesNotMatch(extractInput([l(0, 1), l(1, 1)], 'd'), /Speaker/)
+  assert.match(extractInput([l(0, 1), l(1, 2)], '2026-12-30'), /\[1\] Speaker 2: hi/)
+  assert.doesNotMatch(extractInput([l(0, 1), l(1, 1)], '2026-12-30'), /Speaker/)
 })
 
 test('a sleeping PC, a tunnel error page and a refused key are told apart', async () => {
@@ -163,4 +163,11 @@ test('overview questions are recognised; out of AI, the exact words are shown', 
     assert.ok(isOverview(q), q)
   assert.ok(!isOverview('Who fixes the OTP screen?'))
   assert.equal(quotesOnly('budget?', sources).citations[0].quote, lines[0].text)
+})
+test('dates and language are given to the AI, and a date in the wrong year is corrected', () => {
+  const ar = extractInput([{ idx: 0, text: 'هنبعت الـ proposal بكرة' }], '2026-12-30')
+  assert.match(ar, /Wednesday 2026-12-30\. Next days: tomorrow, Thursday 2026-12-31/); assert.match(ar, /Egyptian Arabic/)
+  assert.doesNotMatch(extractInput(lines.slice(0, 1), '2026-12-30'), /Egyptian/)
+  const due = (due_date) => validateNotes({ tasks: [item(0, 'marketing budget', { due_date })] }, lines, '2026-12-30').tasks[0].due_date
+  assert.deepEqual(['2026-01-07', '2027-01-07', '2026-12-20', '2026-12-31'].map(due), ['2027-01-07', '2027-01-07', '2026-12-20', '2026-12-31'])
 })

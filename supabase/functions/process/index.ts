@@ -118,14 +118,14 @@ async function run(db: SupabaseClient, id: string) {
     let chunks = chunk(lines), notes = s.chunk_notes as ReturnType<typeof validateNotes>[]
     if (ask.cloudflare && chunks.length > 1 && !notes.length && lines.reduce((n, l) => n + l.text.length, 0) <= WHOLE_CHARS) {
       try {
-        notes = [validateNotes(await cloudflareJson(ask.cloudflare, EXTRACT_PROMPT, extractInput(lines, day), 6000, 60), lines)]
+        notes = [validateNotes(await cloudflareJson(ask.cloudflare, EXTRACT_PROMPT, extractInput(lines, day), 6000, 60), lines, day)]
         chunks = [lines]
       } catch (e) { console.error('one-call summary failed, reading in parts', e instanceof Error ? e.message : 'unknown') }
     }
     while (notes.length < chunks.length) {
       if (Date.now() > deadline) return void (await requeue(0))
       const c = chunks[notes.length]
-      notes.push(validateNotes(await askAi(ask, EXTRACT_PROMPT, extractInput(c, day)), c))
+      notes.push(validateNotes(await askAi(ask, EXTRACT_PROMPT, extractInput(c, day)), c, day))
       must(await db.from('sessions').update({ chunk_notes: notes }).eq('id', id))
     }
     let { title, summary } = notes[0]
