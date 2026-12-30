@@ -39,12 +39,14 @@ Database rules (row level security) decide access, not the app. Users reach only
 Every service is on a free plan with no card on file, so a limit pauses or slows work and does not create a bill.
 
 ## Tested on real recordings
-30 December 2026, with the office PC's speech model and Groq for writing. Error rates ignore spelling variants and filler words.
+30 December 2026, with the office PC's speech model. Error rates ignore spelling variants and filler words.
 
 | Recording | Words wrong | Time to transcribe |
 |---|---|---|
 | [ArzEn](https://huggingface.co/datasets/marioraafat10/arzen-clean) interview C03-R02: Egyptian Arabic, 23% English, 16.6 minutes | 23% | 4.4 minutes |
 | Same, first 4.5 minutes only | 31%, against 56% for Groq Whisper | |
 | [AMI](https://groups.inf.ed.ac.uk/ami/corpus/) meeting ES2002d: four people, English, 43.7 minutes | 19% | about 10.5 minutes |
+
+Cloudflare Gemma then wrote the notes. It read each recording in one call, usually in 5 to 30 seconds. The AMI meeting used about 160 of the 10,000 free daily units, and a chat question about 20. Of 19 test questions, the five with no clear answer in the recordings were refused, and the other answers matched the lines they quote. Wording and the exact list of decisions vary a little between runs, so every decision, task and answer links to the line it came from.
 
 In the AMI meeting, three of the four voices were followed well; the fourth was often mixed with the others. AMI is licensed CC BY 4.0 and ArzEn CC BY-SA 4.0.

@@ -13,7 +13,7 @@ Read every source before answering. When several give part of the answer, such a
 Answer in the language named after the question, keeping English terms and names in English letters. Never translate a quote.
 People change their minds. When sources disagree, the later date, or the higher line number in one conversation, is the final outcome: answer with that.
 Give a number, price or date only when the source says plainly what it refers to. If that is unclear, say so and quote the line instead of interpreting it.
-Be brief and direct. Mention the date when it helps.
+Be brief and direct. Mention the date when it helps. Source labels such as S1 belong only in "citations", never in the answer text. In the answer text use single quotes, not double.
 Each citation needs "ref" and "quote", words copied exactly from that source.
 Return JSON: {"found": true or false, "answer": "...", "citations": [{"ref": "S1", "quote": "..."}]}`
 
@@ -44,14 +44,19 @@ export const UNSURE = (question: string) => /[\u0600-\u06FF]/.test(question)
   ? 'مش متأكد من الإجابة. ده أقرب كلام اتقال بالنص:'
   : "I'm not sure of the answer. These are the closest lines, exactly as they were said:"
 
-/** When every free AI limit is used up: the exact words that were found, and nothing written by AI. */
-export const quotesOnly = (question: string, sources: Source[]): { found: boolean; answer: string; citations: Citation[] } => ({
+/** When no AI service gave a usable answer: the exact words that were found, and nothing written by AI. */
+export const quotesOnly = (question: string, sources: Source[], limit = true): { found: boolean; answer: string; citations: Citation[] } => ({
   found: true,
   answer: /[\u0600-\u06FF]/.test(question)
-    ? 'حد الذكاء الاصطناعي المجاني خلص دلوقتي. ده أقرب كلام اتقال بالنص:'
-    : 'The free AI limit is used up for now. These are the closest lines, exactly as they were said:',
+    ? `${limit ? 'حد الذكاء الاصطناعي المجاني خلص دلوقتي.' : 'مقدرتش أكتب إجابة دلوقتي.'} ده أقرب كلام اتقال بالنص:`
+    : `${limit ? 'The free AI limit is used up for now.' : "I couldn't write an answer just now."} These are the closest lines, exactly as they were said:`,
   citations: sources.slice(0, 3).map(({ session_id, segment_idx, title, date, text }) => ({ session_id, segment_idx, title, date, quote: text })),
 })
+
+/** Models sometimes copy source labels into the text: "(ref: S3, S8)" or "[S1]". They mean nothing to the reader. */
+const withoutRefs = (answer: string, sources: Source[]) =>
+  answer.replace(/\s*[([]\s*(?:refs?|sources?)?[:\s]*(S\d+(?:\s*[,،;&]\s*S\d+)*)\s*[)\]]/gi, (all, refs: string) =>
+    refs.match(/S\d+/gi)!.every((r) => sources.some((s) => s.ref === r.toUpperCase())) ? '' : all).trim()
 
 /** An answer without at least one checked quote is replaced by an honest "not found". */
 export function validateAnswer(raw: Record<string, unknown>, sources: Source[], question: string):
@@ -61,7 +66,7 @@ export function validateAnswer(raw: Record<string, unknown>, sources: Source[], 
     if (!s || typeof c.quote !== 'string' || !quoteMatches(c.quote, s.text)) return []
     return [{ session_id: s.session_id, segment_idx: s.segment_idx, title: s.title, date: s.date, quote: c.quote }]
   })
-  const answer = typeof raw.answer === 'string' ? raw.answer.trim() : ''
+  const answer = typeof raw.answer === 'string' ? withoutRefs(raw.answer, sources) : ''
   return raw.found === true && answer && citations.length
     ? { found: true, answer, citations }
     : { found: false, answer: NOT_FOUND(question), citations: [] }

@@ -33,6 +33,7 @@ Every item needs "idx", the [number] of the line it comes from, and "quote", wor
 Lines may start with a label such as "Speaker 2:". Software guessed it from the voice. Use it to tell who said what, never copy it into a quote.
 "owner_name" is a name that was said for that person, else their label, else null.
 A task is one concrete action that somebody said they will do or was asked to do. Hopes, ambitions, opinions, habits and general life plans are not tasks.
+A follow-up is an open question or an unsettled topic to come back to, with no action attached. When somebody has to do something, it is a task, never a follow-up.
 A decision is something the group or a speaker settled in this conversation. "We could", "what if" and other ideas nobody agreed to are not decisions. An interview or a chat often has no tasks or decisions.
 "earlier_decisions", when given, come from earlier parts of the same conversation. If this part changes or cancels one, that is a new decision: say what replaced what.
 Leave out running the meeting itself, such as microphones, slides, breaks or who speaks next.
@@ -40,10 +41,11 @@ Return JSON:
 {"title": "max 8 words",
  "summary": "2-5 sentences",
  "keywords": ["10-20 topics, names and synonyms, each given in BOTH English and Arabic"],
- "decisions": [{"text","idx","quote"}],
- "follow_ups": [{"text","idx","quote"}],
- "tasks": [{"text","kind":"task, or commitment when a speaker promised it","owner_name":"name or null","due_date":"YYYY-MM-DD or null","idx","quote"}],
- "suggestions": [{"text":"one helpful next step the user may not have thought of","reason":"why, based on the line","idx","quote"}]}
+ "decisions": [{"text": "what was decided", "idx": 0, "quote": "..."}],
+ "follow_ups": [{"text": "what is still open", "idx": 0, "quote": "..."}],
+ "tasks": [{"text": "what has to be done, starting with a verb", "kind": "task, or commitment when a speaker promised it", "owner_name": "name or null", "due_date": "YYYY-MM-DD or null", "idx": 0, "quote": "..."}],
+ "suggestions": [{"text": "one helpful next step the user may not have thought of", "reason": "why, based on the line", "idx": 0, "quote": "..."}]}
+Every item needs all of its fields, "text" and "quote" included.
 At most 2 suggestions.`
 
 const DAY = 86_400_000
@@ -56,9 +58,9 @@ export const extractInput = (lines: Line[], date: string, earlier: string[] = []
   const all = lines.map((l) => l.text).join(' '), count = (r: RegExp) => all.match(r)?.length ?? 0
   const arabic = count(/[\u0600-\u06FF]+/g) > count(/[A-Za-z]+/g)
   return `Conversation date: ${days[0]}. Next days: ${days.slice(1).join('; ')}.
-Write title, summary, text and reason in ${arabic ? 'Egyptian Arabic, keeping English terms in English letters' : 'the main language of the transcript, never in Arabic'}.
 ${earlier.length ? `<earlier_decisions>\n${earlier.join('\n')}\n</earlier_decisions>\n` : ''}<transcript>\n${lines.map((l) =>
-    `[${l.idx}] ${several && l.speaker ? `Speaker ${l.speaker}: ` : ''}${l.text}`).join('\n')}\n</transcript>`
+    `[${l.idx}] ${several && l.speaker ? `Speaker ${l.speaker}: ` : ''}${l.text}`).join('\n')}\n</transcript>
+Write title, summary, text and reason in ${arabic ? 'Egyptian Arabic, keeping English terms in English letters' : 'the main language of the transcript, never in Arabic'}.` // last, because after a long transcript an earlier instruction is forgotten
 }
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -88,21 +90,37 @@ function dueDate(v: unknown, day?: string): string | null {
   return next && next >= day && Date.parse(next) - Date.parse(day) < 183 * DAY ? next : due
 }
 
+const DAY_NAMES = [/\bsunday\b|ال[أا]?حد(?!\p{L})/iu, /\bmonday\b|ال[إا]?تنين|الاثنين|الإثنين/iu, /\btuesday\b|التلات|الثلاثاء/iu, /\bwednesday\b|ال[أا]ربع/iu,
+  /\bthursday\b|الخميس/iu, /\bfriday\b|الجمع[ةه]/iu, /\bsaturday\b|السبت/iu]
+/** Models miscount weekdays ("before Sunday" became Monday). When the line names one day, a date this week must be that day or the day before. */
+function onNamedDay(due: string | null, text: string, day?: string): string | null {
+  const named = DAY_NAMES.flatMap((r, i) => (r.test(text) ? [i] : []))
+  if (!due || !day || named.length !== 1 || Date.parse(due) - Date.parse(day) > 8 * DAY || due < day) return due
+  const off = (named[0] - new Date(due).getUTCDay() + 7) % 7
+  if (off <= 1) return due
+  const start = new Date(day).getUTCDay()
+  return new Date(Date.parse(day) + ((named[0] - start + 7) % 7 || 7) * DAY).toISOString().slice(0, 10)
+}
+
 /** Keeps only the items whose quote really appears in the transcript. */
 export function validateNotes(raw: Record<string, unknown>, lines: Line[], day?: string): Notes & { title: string } {
   const grounded = (v: unknown) => list(v).flatMap((x) => {
-    const idx = groundedIdx(lines, x.idx, x.quote), text = str(x.text, 500)
+    // Gemma sometimes leaves out "text". The checked quote then stands in, so no task is lost.
+    const idx = groundedIdx(lines, x.idx, x.quote), text = str(x.text, 500) || str(x.quote, 500)
     return idx === null || !text ? [] : [{ raw: x, item: { text, segment_idx: idx } }]
   })
+  const tasks = grounded(raw.tasks), lineText = (idx: number) => lines.find((l) => l.idx === idx)!.text
   return {
     title: str(raw.title, 120),
     summary: str(raw.summary, 3000),
     keywords: Array.isArray(raw.keywords) ? raw.keywords.map((k) => str(k, 60)).filter(Boolean).slice(0, 40) : [],
     decisions: grounded(raw.decisions).map((g) => g.item),
-    follow_ups: grounded(raw.follow_ups).map((g) => g.item),
-    tasks: grounded(raw.tasks).map((g) => ({
+    // The same line listed as a task and a follow-up is shown once, as the task.
+    follow_ups: grounded(raw.follow_ups).map((g) => g.item).filter((f) => !tasks.some((t) => t.item.segment_idx === f.segment_idx)),
+    tasks: tasks.map((g) => ({
       ...g.item, kind: g.raw.kind === 'commitment' ? 'commitment' as const : 'task' as const,
-      owner_name: str(g.raw.owner_name, 80) || null, due_date: dateSaid(lines, g.item.segment_idx) ? dueDate(g.raw.due_date, day) : null,
+      owner_name: str(g.raw.owner_name, 80) || null,
+      due_date: dateSaid(lines, g.item.segment_idx) ? onNamedDay(dueDate(g.raw.due_date, day), lineText(g.item.segment_idx), day) : null,
     })),
     suggestions: grounded(raw.suggestions).filter((g) => str(g.raw.reason, 300)).slice(0, 2)
       .map((g) => ({ ...g.item, reason: str(g.raw.reason, 300) })),

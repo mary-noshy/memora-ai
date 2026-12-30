@@ -4,10 +4,35 @@ import { chatJson, RateLimited } from './groq.ts'
 export type Llm = { cloudflare: { account: string; token: string } | null; groq: string | null }
 export const CLOUDFLARE_MODEL = '@cf/google/gemma-4-26b-a4b-it'
 
+/** Gemma sometimes writes "called "fancy" by" without escaping the inner quotes. A quote mark ends a string only where JSON could go on. */
+function escapeInnerQuotes(t: string): string {
+  let out = '', inside = false
+  const open: string[] = []
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]
+    if (!inside) {
+      if (c === '{' || c === '[') open.push(c)
+      else if (c === '}' || c === ']') open.pop()
+      else if (c === '"') inside = true
+      out += c
+    } else if (c === '\\') out += c + (t[++i] ?? '')
+    else if (c === '\n') out += '\\n'
+    else if (c !== '"') out += c
+    else {
+      const rest = t.slice(i + 1, i + 80)
+      inside = !(/^\s*([:}\]]|$)/.test(rest) || (open.at(-1) === '[' ? /^\s*,\s*"/ : /^\s*,\s*"\w+"\s*:/).test(rest))
+      out += inside ? '\\"' : c
+    }
+  }
+  return out
+}
+
 /** The first {...} in a reply, ignoring code fences and thinking text around it. */
 export function readJson(text: unknown): Record<string, unknown> {
   const t = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/g, '')
-  const parsed = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1))
+  const body = t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)
+  let parsed
+  try { parsed = JSON.parse(body) } catch { parsed = JSON.parse(escapeInnerQuotes(body)) }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('AI returned malformed data')
   return parsed
 }
@@ -19,6 +44,7 @@ export async function cloudflareJson(cf: NonNullable<Llm['cloudflare']>, system:
     headers: { authorization: `Bearer ${cf.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       model: CLOUDFLARE_MODEL, temperature: 0.1, max_completion_tokens: maxTokens,
+      // No response_format: tested 30 Dec 2026, JSON mode made Gemma run on until it was cut off.
       chat_template_kwargs: { enable_thinking: false },
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     }),

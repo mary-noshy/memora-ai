@@ -44,6 +44,35 @@ test('an answer without a verified quote becomes "not found"', () => {
     assert.equal(validateAnswer({ found: true, answer: 'Made up', citations }, sources, 'q').found, false)
   assert.match(validateAnswer({ found: false }, sources, 'الميزانية كام؟').answer, /ملقتش/)
 })
+test('a task sent without its text keeps the exact words said; one without a real quote is still dropped', () => {
+  const { tasks } = validateNotes({ tasks: [{ idx: 0, quote: 'marketing budget is 40,000' }, { idx: 0, quote: 'never said at all here' }, { idx: 0 }] }, lines)
+  assert.deepEqual(tasks.map((x) => x.text), ['marketing budget is 40,000'])
+})
+test('a miscounted weekday is corrected; a right date, the day before and a later week are left alone', () => {
+  const due = (text, due_date) => validateNotes({ tasks: [item(0, text, { due_date })] }, [{ idx: 0, text }], '2026-12-30').tasks[0].due_date // a Wednesday
+  assert.equal(due('راجعي الـ contract قبل يوم الأحد', '2027-01-04'), '2027-01-03')
+  assert.equal(due('send it by Friday please', '2027-01-03'), '2027-01-01')
+  for (const ok of ['2027-01-02', '2027-01-03', '2027-01-10']) assert.equal(due('send it before Sunday please', ok), ok)
+})
+test('one line is not shown as both a task and a follow-up', () => {
+  const n = validateNotes({ tasks: [item(0, 'marketing budget is 40,000')], follow_ups: [item(0, 'marketing budget is 40,000'), item(1, 'سارة هتبعت العقد')] }, lines)
+  assert.deepEqual(n.follow_ups.map((x) => x.segment_idx), [1]); assert.equal(n.tasks.length, 1)
+})
+test('chat blames the free limit only when a limit was really hit', () => {
+  assert.match(quotesOnly('q', sources).answer, /limit/); assert.doesNotMatch(quotesOnly('q', sources, false).answer, /limit/)
+})
+test('unescaped quote marks inside a reply are repaired; correct JSON is untouched; real breakage still fails', () => {
+  const bad = '```json\n{"found": true, "answer": "It was "fancy" but "very individual".", "keywords": ["a "b" c", "d"], "citations": [{"ref": "S1", "quote": "x, "y", z"}]}\n```'
+  assert.deepEqual(readJson(bad), { found: true, answer: 'It was "fancy" but "very individual".', keywords: ['a "b" c', 'd'], citations: [{ ref: 'S1', quote: 'x, "y", z' }] })
+  const good = { a: 'say "hi", "b": 1}', b: ['x\ny', 'ك"ل'] }
+  assert.deepEqual(readJson(JSON.stringify(good)), good)
+  assert.throws(() => readJson('{"a": "cut of'))
+})
+test('source labels copied into an answer are removed; other brackets stay', () => {
+  const cited = (answer) => validateAnswer({ found: true, answer, citations: [{ ref: 'S1', quote: 'budget is 40,000 pounds' }] }, sources, 'q').answer
+  assert.equal(cited('It is 40,000 (ref: S1). Agreed [S1].'), 'It is 40,000. Agreed.')
+  assert.equal(cited('The phone (S24) and size [large] stay.'), 'The phone (S24) and size [large] stay.')
+})
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers })
 test('a busy model falls through to the next; all busy reports the shortest wait', async () => {
   const used = []
@@ -168,7 +197,7 @@ test('dates and language are given to the AI, and a date in the wrong year is co
   const ar = extractInput([{ idx: 0, text: 'هنبعت الـ proposal بكرة' }], '2026-12-30')
   assert.match(ar, /Wednesday 2026-12-30\. Next days: tomorrow, Thursday 2026-12-31/); assert.match(ar, /Egyptian Arabic/)
   assert.doesNotMatch(extractInput(lines.slice(0, 1), '2026-12-30'), /Egyptian/)
-  const due = (due_date) => validateNotes({ tasks: [item(1, 'هتبعت العقد', { due_date })] }, lines, '2026-12-30').tasks[0].due_date
+  const due = (due_date) => validateNotes({ tasks: [item(0, 'هتبعت العقد', { due_date })] }, [{ idx: 0, text: 'سارة هتبعت العقد الشهر ده' }], '2026-12-30').tasks[0].due_date
   assert.deepEqual(['2026-01-07', '2027-01-07', '2026-12-20', '2026-12-31'].map(due), ['2027-01-07', '2027-01-07', '2026-12-20', '2026-12-31'])
 })
 test('a deadline nobody said is dropped; the task stays', () => {

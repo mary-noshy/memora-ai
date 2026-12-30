@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
       if (!direct) throw e
       console.error('answered with quotes only', e instanceof Error ? e.message : 'unknown')
       result = quotesOnly(question, quotes.map((h) => ({ ref: '', session_id: h.session_id, segment_idx: h.segment_idx,
-        title: h.title, date: h.started_at.slice(0, 10), text: h.snippet })))
+        title: h.title, date: h.started_at.slice(0, 10), text: h.snippet })), e instanceof RateLimited)
     }
     const now = Date.now(), row = { workspace_id: ws, user_id: userId }
     must(await admin().from('chat_messages').insert([
