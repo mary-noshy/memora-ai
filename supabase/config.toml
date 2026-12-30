@@ -9,3 +9,15 @@ verify_jwt = false   # must answer 401 with OAuth discovery details itself
 
 [functions.delete-account]
 verify_jwt = false   # checked in code
+
+[auth]
+site_url = "https://memora-app-biq.pages.dev"
+additional_redirect_urls = ["https://memora-app-biq.pages.dev/reset/"]
+
+[auth.email]
+enable_confirmations = false   # demo only: turn on, with a real email service, before public launch
+
+[auth.oauth_server]   # lets Claude and other assistants connect, read-only
+enabled = true
+authorization_url_path = "/oauth/consent/"
+allow_dynamic_registration = true

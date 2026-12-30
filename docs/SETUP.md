@@ -9,12 +9,12 @@ Everything here uses free plans. Do not add a payment card to any of these accou
 
 ## 2. Publish the website
 1. In `web/config.js`, fill in the project URL and the publishable key. Both are public values.
-2. In `web/privacy.html` and `web/terms.html`, replace `CONTACT-EMAIL`.
+2. In `web/privacy.html` and `web/terms.html`, check the contact email.
 3. In Cloudflare, create a Pages project by uploading the `web` folder. Note the address it gives you.
 
 ## 3. Deploy the server
 Copy `supabase/.env.example` to `supabase/.env` and fill in:
-- `AI_SERVER_URL`, `AI_SERVER_KEY`: from the office PC, step 6. Until they are set, Groq transcribes everything and voices are not told apart.
+- `AI_SERVER_URL`, `AI_SERVER_KEY`: optional, from an office PC, step 6. Leave them blank to use cloud AI only: Groq transcribes everything and voices are not told apart.
 - `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`: from Cloudflare
 - `GROQ_API_KEY`: the key from Groq
 - `GROQ_SPEECH_BACKUP`: `off` means audio never goes to Groq, and recordings wait while the office PC is off
@@ -33,6 +33,7 @@ npx supabase functions deploy --use-api
 Last, open `supabase/scheduler.sql`, replace both placeholders, and run it in the Supabase SQL editor. Do not save the filled-in copy.
 
 ## 4. Sign-in settings (Supabase dashboard, Authentication)
+These are also in `supabase/config.toml`. Put your website address there and run `npx supabase config push`, or set them by hand:
 - **URL configuration:** Site URL is the Cloudflare address. Add `https://YOUR-SITE/reset/` to the redirect URLs.
 - **OAuth Server:** enable it, set the authorization path to `/oauth/consent/`, and allow dynamic client registration.
 - **Email:** the built-in email service sends only a few messages an hour. For judging, either turn off "Confirm email" or create the judges' accounts in advance.
@@ -40,7 +41,9 @@ Last, open `supabase/scheduler.sql`, replace both placeholders, and run it in th
 ## 5. App settings
 Copy `app/env.example.json` to `app/env.json` and fill in the project URL, publishable key and website address.
 
-## 6. Office PC
+## 6. Office PC (optional)
+The privacy policy and the app say that Groq transcribes recordings. Change that wording before you connect an office PC.
+
 Follow [ai-server/README.md](../ai-server/README.md). Then add its address and key to `supabase/.env` and run the `secrets set` command from step 3 again. If you use a quick tunnel, repeat this each time its address changes.
 
 ## Good to know

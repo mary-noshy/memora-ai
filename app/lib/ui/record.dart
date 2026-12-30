@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 
-const maxUpload = 50000000; // the storage plan's limit
+const maxUpload = 25000000; // Groq's free plan limit for one file
 
 typedef Setup = ({String spoken, bool keepAudio});
 
@@ -93,7 +93,7 @@ Future<void> uploadRecording(BuildContext context) async {
     if (f == null) return;
     final size = await f.xFile.length();
     if (size > maxUpload) {
-      if (context.mounted) context.say(context.t('This file is over 50 MB. Choose a shorter or compressed recording.', 'الملف أكبر من 50 ميجا. اختار تسجيل أقصر أو مضغوط.'));
+      if (context.mounted) context.say(context.t('This file is over 25 MB. Choose a shorter or compressed recording.', 'الملف أكبر من 25 ميجا. اختار تسجيل أقصر أو مضغوط.'));
       return;
     }
     final d = app.outbox.create(

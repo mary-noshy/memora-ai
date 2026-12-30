@@ -57,7 +57,7 @@ class _SettingsTabState extends State<SettingsTab> {
           contentPadding: EdgeInsets.zero, value: app.aiAllowed,
           onChanged: _busy ? null : (v) => _try(() => app.consent({'ai_processing': v})),
           title: Text(context.t('AI processing', 'معالجة الذكاء الاصطناعي')),
-          subtitle: Text(context.t('Recordings are transcribed on our server, or by Groq if it is unavailable. Text goes to Cloudflare or Groq for summaries and answers. When off, new recordings and questions are not processed.', 'التسجيلات بتتكتب على السيرفر بتاعنا، أو عن طريق Groq لو مش شغال. والنص بيروح لـ Cloudflare أو Groq علشان الملخص والإجابات. لو مقفول، التسجيلات والأسئلة الجديدة مش هتتعالج.')),
+          subtitle: Text(context.t('Recordings are sent to Groq in the United States to be transcribed. Text goes to Cloudflare or Groq for summaries and answers. When off, new recordings and questions are not processed.', 'التسجيلات بتتبعت لـ Groq في أمريكا علشان تتكتب. والنص بيروح لـ Cloudflare أو Groq علشان الملخص والإجابات. لو مقفول، التسجيلات والأسئلة الجديدة مش هتتعالج.')),
         ),
         ListTile(contentPadding: EdgeInsets.zero, title: Text(context.t('Privacy policy', 'سياسة الخصوصية')), trailing: const Icon(Icons.open_in_new), onTap: () => openSite(context, 'privacy.html')),
         ListTile(contentPadding: EdgeInsets.zero, title: Text(context.t('Terms of use', 'شروط الاستخدام')), trailing: const Icon(Icons.open_in_new), onTap: () => openSite(context, 'terms.html')),
