@@ -1,0 +1,138 @@
+"""Group voiceprints into speakers.
+
+Adapted from Sedjem by Mohammed El-sayed Ahmed, commit 9cc5c13 (25 Sept 2026), MIT licence:
+see THIRD-PARTY-sedjem-MIT.txt. Later Sedjem versions are AGPL: do not copy from them.
+"""
+import numpy as np
+
+SR = 16000
+WIN_S, HOP_S = 1.5, 0.75
+MAX_WINDOWS = 2000
+MAX_HOP_S = 5.0
+
+
+class Timeline:
+    def __init__(self, centers, labels, embeddings, segments, hop_s):
+        self.centers = centers  # window centres in seconds, ascending
+        self.labels = labels  # speaker number per window, 1-based by first appearance
+        self.embeddings = embeddings
+        self.segments = segments  # VAD speech segments as (start, end) in seconds
+        self.hop_s = hop_s  # the window step actually used
+
+    def speaker_at(self, t):
+        """Speaker of the voiceprint window nearest to time t, or None without any windows."""
+        if not len(self.centers):
+            return None
+        i = int(np.searchsorted(self.centers, t))
+        if i == 0 or i == len(self.centers):
+            return int(self.labels[min(i, len(self.centers) - 1)])
+        return int(self.labels[i - 1 if t - self.centers[i - 1] < self.centers[i] - t else i])
+
+    def changes(self, a, b):
+        """Times strictly between a and b (seconds) where the speaker changes: the midpoint
+        between two consecutive windows with different speakers."""
+        i, j = np.searchsorted(self.centers, [a, b])
+        c, s = self.centers[max(0, i - 1):j + 1], self.labels[max(0, i - 1):j + 1]
+        mids = [(c[k] + c[k + 1]) / 2 for k in range(len(c) - 1) if s[k] != s[k + 1]]
+        return [float(m) for m in mids if a < m < b]
+
+    def summary(self):
+        """Approximate talk time per speaker and how alike the speakers' average voiceprints are."""
+        speakers = sorted({int(s) for s in self.labels})
+        talk = {s: float(np.sum(self.labels == s) * self.hop_s) for s in speakers}
+        cents = [self.embeddings[self.labels == s].mean(0) for s in speakers]
+        cents = [c / np.linalg.norm(c) for c in cents]
+        sims = [float(cents[i] @ cents[j]) for i in range(len(cents)) for j in range(i + 1, len(cents))]
+        return talk, sims
+
+
+def windows(segments, hop):
+    """(start, end, segment index) sample ranges: windows of WIN_S every `hop` samples."""
+    win = int(WIN_S * SR)
+    for n, (a, b) in enumerate(segments):
+        if b - a < win:
+            if b - a >= SR // 2:
+                yield a, b, n
+            continue
+        starts = list(range(a, b - win + 1, hop))
+        if starts[-1] + win < b:
+            starts.append(b - win)
+        for x in starts:
+            yield x, x + win, n
+
+
+def kmeans(x, k, restarts=10, iters=100):
+    rng = np.random.default_rng(0)
+    best, best_labels = np.inf, np.zeros(len(x), dtype=int)
+    for _ in range(restarts):
+        centers = [x[rng.integers(len(x))]]
+        for _ in range(1, k):  # k-means++ seeding
+            d = np.min(((x[:, None] - np.array(centers)[None]) ** 2).sum(-1), axis=1)
+            centers.append(x[rng.choice(len(x), p=d / d.sum())] if d.sum() > 0 else x[rng.integers(len(x))])
+        centers = np.array(centers)
+        labels = best_labels
+        for _ in range(iters):
+            labels = np.argmin(((x[:, None] - centers[None]) ** 2).sum(-1), axis=1)
+            new = np.array([x[labels == j].mean(0) if np.any(labels == j) else centers[j] for j in range(k)])
+            if np.allclose(new, centers):
+                break
+            centers = new
+        inertia = ((x - centers[labels]) ** 2).sum()
+        if inertia < best:
+            best, best_labels = inertia, labels
+    return best_labels
+
+
+def spectral_cluster(emb, n_speakers=None, max_speakers=8):
+    """NME-SC: binarized p-nearest-neighbour affinity, p chosen to maximize the normalized eigengap."""
+    n = len(emb)
+    if n == 0:
+        return np.zeros(0, dtype=int)
+    x = emb / np.linalg.norm(emb, axis=1, keepdims=True)
+    if n < 4 or (n_speakers and n <= n_speakers + 1):  # too few windows for a graph: cluster directly
+        return kmeans(x, min(n_speakers, n)) if n_speakers and n > 1 else np.zeros(n, dtype=int)
+    sim = x @ x.T
+    order = np.argsort(-sim, axis=1)
+    max_k = min(max(max_speakers, n_speakers or 0), n - 1)
+    best_score, best_k, best_vecs = np.inf, 1, None
+    # Each candidate p costs a full n x n eigendecomposition, so try fewer on long recordings.
+    for p in np.unique(np.linspace(2, max(3, n // 4), 20 if n <= 1000 else 8).astype(int)):
+        a = np.zeros_like(sim)
+        np.put_along_axis(a, order[:, :p], 1.0, axis=1)
+        a = (a + a.T) / 2
+        vals, vecs = np.linalg.eigh(np.diag(a.sum(1)) - a)
+        gaps = np.diff(vals[: max_k + 1])
+        score = p / (gaps.max() / (vals[-1] + 1e-10) + 1e-10)
+        if score < best_score:
+            best_score, best_k, best_vecs = score, n_speakers or int(np.argmax(gaps)) + 1, vecs
+    return kmeans(best_vecs[:, :best_k], best_k)
+
+
+def cluster_capped(emb, n_speakers=None):
+    """spectral_cluster on at most MAX_WINDOWS voiceprints. With more (many short speech segments,
+    each needing its own window), cluster an evenly spaced subset and give every voiceprint the
+    speaker whose average voiceprint it is closest to."""
+    if len(emb) <= MAX_WINDOWS:
+        return spectral_cluster(emb, n_speakers)
+    x = emb / np.linalg.norm(emb, axis=1, keepdims=True)
+    idx = np.linspace(0, len(emb) - 1, MAX_WINDOWS).astype(int)
+    sub = spectral_cluster(emb[idx], n_speakers)
+    cents = np.array([x[idx][sub == k].mean(0) for k in sorted(set(sub.tolist()))])
+    return np.argmax(x @ cents.T, axis=1)
+
+
+def timeline(spans, embs, segments, hop, n_speakers=None):
+    """Cluster the voiceprints into speakers and smooth the labels into a Timeline."""
+    labels = cluster_capped(embs, n_speakers)
+    # Majority of each window and its two neighbours, within one speech segment.
+    smooth = labels.copy()
+    for i in range(1, len(labels) - 1):
+        same_segment = spans[i - 1][2] == spans[i][2] == spans[i + 1][2]
+        if same_segment and labels[i - 1] == labels[i + 1] != labels[i]:
+            smooth[i] = labels[i - 1]
+    first = {}
+    for s in smooth:
+        first.setdefault(int(s), len(first) + 1)
+    centers = np.array([(a + b) / 2 / SR for a, b, _ in spans])
+    return Timeline(centers, np.array([first[int(s)] for s in smooth], dtype=int), embs,
+                    [(a / SR, b / SR) for a, b in segments], hop)

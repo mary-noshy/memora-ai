@@ -22,6 +22,20 @@ export const answerInput = (question: string, history: string[], sources: Source
   `Today: ${today}\n<sources>\n${sources.map((s) => `[${s.ref}] (${s.title}, ${s.date}) ${s.text}`).join('\n')}\n</sources>\n` +
   (history.length ? `<earlier_questions>\n${history.join('\n')}\n</earlier_questions>\n` : '') + `Question: ${question}`
 
+/** Questions about recent events, plans or decisions. Saved tasks and decisions answer these better than any single line. */
+export const isOverview = (q: string) =>
+  /\b(recent\w*|latest|last|today|yesterday|this week|decid\w*|decision\w*|agree\w*|promis\w*|commit\w*|tasks?|to-?dos?|deadlines?|due|overdue|next|summar\w*|follow[- ]?ups?)\b/i.test(q) ||
+  /آخر|اخر|النهارده|امبارح|الأسبوع|الاسبوع|قرار|قررنا|اتفق|وعد|مهام|مهمة|موعد|ميعاد|لخص|ملخص|متابع|أقرب|اقرب/.test(q)
+
+/** When every free AI limit is used up: the exact words that were found, and nothing written by AI. */
+export const quotesOnly = (question: string, sources: Source[]): { found: boolean; answer: string; citations: Citation[] } => ({
+  found: true,
+  answer: /[\u0600-\u06FF]/.test(question)
+    ? 'حد الذكاء الاصطناعي المجاني خلص دلوقتي. ده أقرب كلام اتقال بالنص:'
+    : 'The free AI limit is used up for now. These are the closest lines, exactly as they were said:',
+  citations: sources.slice(0, 3).map(({ session_id, segment_idx, title, date, text }) => ({ session_id, segment_idx, title, date, quote: text })),
+})
+
 /** An answer without at least one checked quote is replaced by an honest "not found". */
 export function validateAnswer(raw: Record<string, unknown>, sources: Source[], question: string):
   { found: boolean; answer: string; citations: Citation[] } {

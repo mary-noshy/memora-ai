@@ -1,4 +1,4 @@
-// The only file that knows the AI provider. Swap it to change provider.
+// Groq: the backup for transcription and for writing. Our AI server and Cloudflare come first.
 const BASE = 'https://api.groq.com/openai/v1'
 // Each model has its own free quota, so a busy one falls through to the next.
 export const CHAT_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']
@@ -15,7 +15,7 @@ async function firstAvailable(models: string[], key: string, path: string,
   for (const model of models) {
     const { body: b, headers } = body(model)
     const res = await doFetch(BASE + path, {
-      method: 'POST', body: b, headers: { authorization: `Bearer ${key}`, ...headers },
+      method: 'POST', body: b, signal: AbortSignal.timeout(60_000), headers: { authorization: `Bearer ${key}`, ...headers },
     })
     if (res.ok) return await res.json()
     const detail = (await res.text()).slice(0, 300)

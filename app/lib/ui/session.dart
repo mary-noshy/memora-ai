@@ -69,12 +69,27 @@ class _SessionScreenState extends State<SessionScreen> with SingleTickerProvider
     }
   }
 
-  Future<void> _rename() async {
-    final c = TextEditingController(text: _s!.title);
-    final title = await showDialog<String>(context: context, builder: (d) => AlertDialog(
-      title: Text(d.t('Rename', 'تغيير الاسم')), content: TextField(controller: c, autofocus: true, maxLength: 120),
+  Future<String?> _askText(String title, String now, int max) {
+    final c = TextEditingController(text: now);
+    return showDialog<String>(context: context, builder: (d) => AlertDialog(
+      title: Text(title), content: TextField(controller: c, autofocus: true, maxLength: max),
       actions: [TextButton(onPressed: () => Navigator.pop(d), child: Text(d.t('Cancel', 'إلغاء'))), FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: Text(d.t('Save', 'حفظ')))],
     ));
+  }
+
+  Future<void> _nameSpeaker(int n) async {
+    final name = await _askText(context.t('Who is this?', 'مين ده؟'), _s!.speakerNames['$n'] ?? '', 60);
+    if (name == null) return;
+    final names = {..._s!.speakerNames}..remove('$n');
+    if (name.isNotEmpty) names['$n'] = name;
+    await _try(() async { await app.repo.nameSpeakers(widget.id, names); await _load(); });
+  }
+
+  /// Tasks may belong to "Speaker 2". Shows the name once the user has given one.
+  String _owner(String owner) => _s!.speakerNames[RegExp(r'^Speaker (\d+)$').firstMatch(owner)?.group(1)] ?? owner;
+
+  Future<void> _rename() async {
+    final title = await _askText(context.t('Rename', 'تغيير الاسم'), _s!.title, 120);
     if (title != null && title.isNotEmpty) await _try(() async { await app.repo.rename(widget.id, title); await _load(); });
   }
 
@@ -107,7 +122,7 @@ class _SessionScreenState extends State<SessionScreen> with SingleTickerProvider
         ],
         bottom: TabBar(controller: _tabs, tabs: [Tab(text: context.t('Summary', 'الملخص')), Tab(text: context.t('Transcript', 'النص'))]),
       ),
-      body: TabBarView(controller: _tabs, children: [_summary(context, s, mine), Transcript(lines: _lines, marked: _marked)]),
+      body: TabBarView(controller: _tabs, children: [_summary(context, s, mine), Transcript(lines: _lines, marked: _marked, names: s.speakerNames, onSpeaker: mine ? _nameSpeaker : null)]),
     );
   }
 
@@ -118,7 +133,7 @@ class _SessionScreenState extends State<SessionScreen> with SingleTickerProvider
         if (!s.ready) ...[
           Text(statusText(context, s), style: context.type.titleMedium),
           const SizedBox(height: 10),
-          if (!s.failed) const LinearProgressIndicator()
+          if (!s.failed) LinearProgressIndicator(value: s.status == 'transcribing' && s.progress > 0 && s.progress < 1 ? s.progress : null)
           else if (mine) FilledButton(onPressed: () => _try(() async { await app.repo.retry(s.id); await _load(); }), child: Text(context.t('Try again', 'جرب تاني'))),
         ] else
           SelectableText(s.summary ?? context.t('No speech was found in this recording.', 'مفيش كلام في التسجيل ده.'), textDirection: directionOf(s.summary ?? ''), style: context.type.bodyLarge),
@@ -129,7 +144,7 @@ class _SessionScreenState extends State<SessionScreen> with SingleTickerProvider
           for (final t in _todos)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading, value: t.done,
-              title: Text(t.title, textDirection: directionOf(t.title)), subtitle: t.owner == null ? null : Text(t.owner!),
+              title: Text(t.title, textDirection: directionOf(t.title)), subtitle: t.owner == null ? null : Text(_owner(t.owner!)),
               onChanged: (v) => _try(() async { await app.repo.setDone(t.id, v!); await _load(); }),
             ),
         ],
@@ -147,9 +162,11 @@ class _SessionScreenState extends State<SessionScreen> with SingleTickerProvider
 }
 
 class Transcript extends StatefulWidget {
-  const Transcript({super.key, required this.lines, this.marked});
+  const Transcript({super.key, required this.lines, this.marked, this.names = const {}, this.onSpeaker});
   final List<Segment> lines;
   final int? marked;
+  final Map<String, String> names;
+  final void Function(int speaker)? onSpeaker; // null: names cannot be changed
   @override
   State<Transcript> createState() => _TranscriptState();
 }
@@ -164,7 +181,8 @@ class _TranscriptState extends State<Transcript> {
     final found = widget.lines.indexWhere((l) => l.idx == widget.marked), at = found < 0 ? 0 : found;
     Widget line(int i) {
       final l = widget.lines[i], on = l.idx == widget.marked;
-      return Container(
+      final who = l.speaker, newVoice = who != null && (i == 0 || widget.lines[i - 1].speaker != who);
+      final row = Container(
         color: on ? context.colors.primaryContainer : null,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
@@ -172,6 +190,16 @@ class _TranscriptState extends State<Transcript> {
           Expanded(child: Text(l.text, textDirection: directionOf(l.text), style: context.type.bodyLarge?.copyWith(color: on ? context.colors.onPrimaryContainer : null))),
         ]),
       );
+      if (!newVoice) return row;
+      final name = Text(widget.names['$who'] ?? context.t('Speaker $who', 'متحدث $who'), style: context.type.titleSmall?.copyWith(color: context.colors.primary));
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 12, top: 8),
+          child: widget.onSpeaker == null ? Padding(padding: const EdgeInsets.all(8), child: name)
+              : TextButton(onPressed: () => widget.onSpeaker!(who), child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [name, const Icon(Icons.edit_outlined, size: 16)])),
+        ),
+        row,
+      ]);
     }
 
     return SelectionArea(

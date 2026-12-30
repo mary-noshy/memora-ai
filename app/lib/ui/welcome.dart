@@ -162,8 +162,8 @@ class _ConsentScreenState extends State<ConsentScreen> {
           CheckboxListTile(
             contentPadding: EdgeInsets.zero, value: _ai, onChanged: (v) => setState(() => _ai = v!),
             title: Text(context.t('Send my recordings to AI for transcripts, summaries and answers', 'ابعت تسجيلاتي للذكاء الاصطناعي علشان النص والملخص والإجابات')),
-            subtitle: Text(context.t('Processed by Groq in the United States. Audio is deleted after transcription unless you choose to keep it. Optional, but recordings are not processed without it.',
-                'المعالجة عن طريق Groq في أمريكا. الصوت بيتمسح بعد كتابة النص إلا لو اخترت تحتفظ بيه. اختياري، بس من غيره التسجيلات مش هتتعالج.')),
+            subtitle: Text(context.t('Our own server writes the transcript. If it is unavailable, Groq in the United States does it. Text goes to Cloudflare, or Groq as a backup, for summaries and answers. Audio is deleted after transcription unless you choose to keep it. Optional, but recordings are not processed without it.',
+                'السيرفر بتاعنا بيكتب النص. لو مش شغال، Groq في أمريكا بيكتبه. النص بيروح لـ Cloudflare، أو Groq كاحتياطي، علشان الملخص والإجابات. الصوت بيتمسح بعد كتابة النص إلا لو اخترت تحتفظ بيه. اختياري، بس من غيره التسجيلات مش هتتعالج.')),
           ),
           const SizedBox(height: 20),
           FilledButton(onPressed: _terms && _recording && !_busy ? _continue : null, child: Text(context.t('Continue', 'كمل'))),

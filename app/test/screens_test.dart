@@ -58,6 +58,16 @@ void main() {
     expect(find.text('line 1500').hitTestable(), findsOneWidget);
   });
 
+  testWidgets('a speaker is named once per turn, and tapping offers to rename', (t) async {
+    phone(t);
+    final tapped = <int>[];
+    final lines = [for (final (i, who) in [1, 1, 2, null].indexed) Segment({'idx': i, 'start_seconds': i, 'text': 'line $i', 'speaker': who})];
+    await t.pumpWidget(host(Scaffold(body: Transcript(lines: lines, names: const {'1': 'Sara'}, onSpeaker: tapped.add)), 'en'));
+    expect(find.text('Sara'), findsOneWidget);
+    await t.tap(find.text('Speaker 2'));
+    expect(tapped, [2]);
+  });
+
   test('mixed text reads in the right direction', () {
     expect(directionOf('هنبعت الـ proposal بكرة'), TextDirection.rtl);
     expect(directionOf('Send the proposal'), TextDirection.ltr);

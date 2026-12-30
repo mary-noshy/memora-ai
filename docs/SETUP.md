@@ -4,8 +4,8 @@ Everything here uses free plans. Do not add a payment card to any of these accou
 
 ## 1. Create the accounts
 1. **Supabase:** new project on the Free plan. Save the database password somewhere safe.
-2. **Groq:** new account on the Free plan. Turn on Zero Data Retention in the data settings, then create an API key.
-3. **Cloudflare:** free account, for the website in `web/`.
+2. **Groq** (backup): new account on the Free plan. Turn on Zero Data Retention in the data settings, then create an API key.
+3. **Cloudflare:** free account, for summaries and answers and for the website in `web/`. Create an API token from the **Workers AI** template and note the account ID. Use one account only: Cloudflare forbids several to get around limits.
 
 ## 2. Publish the website
 1. In `web/config.js`, fill in the project URL and the publishable key. Both are public values.
@@ -14,7 +14,10 @@ Everything here uses free plans. Do not add a payment card to any of these accou
 
 ## 3. Deploy the server
 Copy `supabase/.env.example` to `supabase/.env` and fill in:
+- `AI_SERVER_URL`, `AI_SERVER_KEY`: from the office PC, step 6. Until they are set, Groq transcribes everything and voices are not told apart.
+- `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`: from Cloudflare
 - `GROQ_API_KEY`: the key from Groq
+- `GROQ_SPEECH_BACKUP`: `off` means audio never goes to Groq, and recordings wait while the office PC is off
 - `CRON_SECRET`: a long random string you make up
 
 `.env` is ignored by git. Never send it in a chat. Then, from the project folder:
@@ -37,6 +40,11 @@ Last, open `supabase/scheduler.sql`, replace both placeholders, and run it in th
 ## 5. App settings
 Copy `app/env.example.json` to `app/env.json` and fill in the project URL, publishable key and website address.
 
+## 6. Office PC
+Follow [ai-server/README.md](../ai-server/README.md). Then add its address and key to `supabase/.env` and run the `secrets set` command from step 3 again. If you use a quick tunnel, repeat this each time its address changes.
+
 ## Good to know
+- When Cloudflare's free daily allowance is used up, Groq takes over. When both are used up, chat shows the exact words it found and summaries wait.
+- If the office PC is off for more than five minutes, new recordings go to Groq, unless you turned that off.
 - Free Supabase projects pause after a week without use. Open the app a day before the pitch.
 - The server's service key is never needed on a phone, on the website or in this repository.

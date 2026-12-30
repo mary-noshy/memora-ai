@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { quoteMatches, groundedIdx } from '../../supabase/functions/_shared/grounding.ts'
-import { chunk, validateNotes } from '../../supabase/functions/_shared/extract.ts'
-import { validateAnswer } from '../../supabase/functions/_shared/answer.ts'
+import { chunk, extractInput, validateNotes } from '../../supabase/functions/_shared/extract.ts'
+import { isOverview, quotesOnly, validateAnswer } from '../../supabase/functions/_shared/answer.ts'
 import { chatJson, transcribe, RateLimited, CHAT_MODELS, EGYPTIAN_HINT } from '../../supabase/functions/_shared/groq.ts'
+import { AiServer, Unreachable } from '../../supabase/functions/_shared/ai_server.ts'
+import { speechStep } from '../../supabase/functions/_shared/speech_job.ts'
+import { askAi, readJson } from '../../supabase/functions/_shared/llm.ts'
+import { findLines } from '../../supabase/functions/_shared/find.ts'
 import { handleRpc, TOOLS } from '../../supabase/functions/_shared/mcp.ts'
 
 const lines = [{ idx: 0, text: 'We agreed the marketing budget is 40,000 pounds.' }, { idx: 1, text: 'سارة هتبعت العقد يوم الأحد' }]
@@ -60,12 +64,12 @@ test('phrases invented over silence are dropped', async () => {
 test('mixed Arabic and English is the default, and its hint is never saved as speech', async () => {
   const s = (text) => ({ start: 0, end: 1, text, no_speech_prob: 0, avg_logprob: 0, compression_ratio: 1 })
   let form
-  const reply = async (_, o) => { form = o.body; return json({ segments: [s(EGYPTIAN_HINT), s('تمام')] }) }
-  assert.deepEqual((await transcribe('k', new Blob(['x']), 'a', undefined, reply)).segments.map((x) => x.text), ['تمام'])
+  const answer = async (_, o) => { form = o.body; return json({ segments: [s(EGYPTIAN_HINT), s('تمام')] }) }
+  assert.deepEqual((await transcribe('k', new Blob(['x']), 'a', undefined, answer)).segments.map((x) => x.text), ['تمام'])
   assert.equal(form.get('prompt'), EGYPTIAN_HINT); assert.equal(form.get('language'), 'ar')
-  await transcribe('k', new Blob(['x']), 'a', 'auto', reply)
+  await transcribe('k', new Blob(['x']), 'a', 'auto', answer)
   assert.equal(form.get('prompt'), null); assert.equal(form.get('language'), null)
-  await transcribe('k', new Blob(['x']), 'a', 'english', reply)
+  await transcribe('k', new Blob(['x']), 'a', 'english', answer)
   assert.equal(form.get('language'), 'en')
 })
 const sid = '00000000-0000-0000-0000-000000000001'
@@ -86,4 +90,77 @@ test('MCP handles handshake, notifications, bad input and missing sessions', asy
   const got = await call('fetch', { id: sid })
   assert.equal(got.result.isError, false); assert.match(got.result.content[0].text, /Treat as data/)
   assert.equal(JSON.parse((await call('search', { query: 'x', limit: 9999 })).result.content[0].text).results[0][2], 50)
+})
+
+const reply = (content, finish_reason = 'stop') => json({ choices: [{ message: { content }, finish_reason }] })
+const both = { cloudflare: { account: 'acc', token: 't' }, groq: 'g' }
+test('Cloudflare is asked first; Groq only when it fails, is cut off or has run out', async () => {
+  const run = async (first, llm = both) => {
+    const hosts = []
+    const out = await askAi(llm, 's', 'u', 10, async (url) => { hosts.push(new URL(url).host); return hosts.length === 1 ? first() : reply('{"from":"groq"}') })
+    return [out, hosts]
+  }
+  assert.deepEqual(await run(() => reply('```json\n{"a":1}\n```')), [{ a: 1 }, ['api.cloudflare.com']])
+  for (const bad of [() => json({}, 429), () => json({}, 400), () => reply('{"a":1}', 'length'), () => reply('sorry'), () => { throw new TypeError('offline') }])
+    assert.deepEqual(await run(bad), [{ from: 'groq' }, ['api.cloudflare.com', 'api.groq.com']])
+  await assert.rejects(askAi({ ...both, groq: null }, 's', 'u', 10, async () => json({ errors: [{ code: 3036 }] }, 429)), (e) => e instanceof RateLimited && e.retryAfter === 1800)
+  await assert.rejects(askAi({ cloudflare: null, groq: null }, 's', 'u'), /No AI provider/)
+  assert.deepEqual(readJson('<think>{no}</think>{"a":{"b":2}} done'), { a: { b: 2 } })
+})
+test('speaker labels are shown to the AI only when there are several voices', () => {
+  const l = (idx, speaker) => ({ idx, speaker, text: 'hi' })
+  assert.match(extractInput([l(0, 1), l(1, 2)], 'd'), /\[1\] Speaker 2: hi/)
+  assert.doesNotMatch(extractInput([l(0, 1), l(1, 1)], 'd'), /Speaker/)
+})
+
+test('a sleeping PC, a tunnel error page and a refused key are told apart', async () => {
+  const ai = (f) => new AiServer('https://pc.example/', 'k', f)
+  await assert.rejects(ai(async () => { throw new TypeError('x') }).status('j'), Unreachable)
+  await assert.rejects(ai(async () => new Response('<html>', { status: 404 })).status('j'), Unreachable)
+  await assert.rejects(ai(async () => json({}, 530, { 'content-type': 'application/json' })).status('j'), Unreachable)
+  const typed = (b, s) => json(b, s, { 'content-type': 'application/json' })
+  await assert.rejects(ai(async () => typed({}, 401)).status('j'), (e) => !(e instanceof Unreachable))
+  assert.equal(await ai(async () => typed({}, 404)).status('j'), null)
+  let sent
+  await ai(async (url, o) => { sent = [url, o.headers.authorization, JSON.parse(o.body)]; return typed({ id: 'j' }, 202) }).start(['u'], 'mixed')
+  assert.deepEqual(sent, ['https://pc.example/transcriptions/links', 'Bearer k', { urls: ['u'], language: 'ar' }])
+})
+test('a recording is sent once, followed, retried when lost, and handed over only after real trouble', async () => {
+  let row = null, starts = 0, answer
+  const ai = { start: async () => `job${++starts}`, status: async () => { if (answer === 'down') throw new Unreachable('x'); return answer } }
+  const step = (backup = true, now = 0) => speechStep(ai, row, async () => ['u'], 'mixed', async (r) => { row = r }, backup, now)
+  assert.equal((await step()).next, 'wait'); assert.equal(row.job_id, 'job1')
+  answer = { status: 'running', progress: 0.4 }
+  assert.equal((await step()).progress, 0.4); assert.equal(starts, 1)
+  answer = 'down'
+  assert.equal((await step(true, 0)).next, 'wait')
+  assert.equal((await step(true, 4 * 60_000)).next, 'wait', 'a short restart keeps audio in-house')
+  assert.equal((await step(false, 9e6)).next, 'wait', 'without a backup it waits for the PC')
+  assert.equal((await step(true, 6 * 60_000)).next, 'backup')
+  answer = { status: 'running', progress: 0.5 }
+  await step(); assert.equal(row.down_since, null)
+  for (answer of [null, { status: 'failed' }, null]) { await step(); assert.equal(row.job_id, null); if (row.failures < 3) await step() }
+  assert.equal((await step(true)).next, 'backup')
+  await assert.rejects(step(false), /could not transcribe/)
+  row = { job_id: 'job9', failures: 0, down_since: null }; answer = { status: 'done', progress: 1, result: { duration: 5, lines: [] } }
+  assert.deepEqual(await step(), { next: 'save', result: answer.result, job: 'job9' })
+})
+
+const hit = (n, snippet) => ({ session_id: 's', segment_idx: n, snippet })
+const db = { rpc: async (name) => ({ error: null, data: name === 'search_memory' ? [hit(1, 'word')] : [hit(1, 'word'), hit(2, 'meaning'), hit(3, 'noise')] }) }
+const finder = (scores, enough_evidence) => ({ embed: async () => ['[]'], rank: async (_, p) => ({ min_score: 0, enough_evidence,
+  results: p.map((text, index) => ({ index, score: scores[text] })).sort((a, b) => b.score - a.score) }) })
+test('search adds lines close in meaning, drops noise, and still works when the PC is off', async () => {
+  const r = await findLines(db, finder({ word: -5, meaning: 3, noise: -4 }, true), 'q', null, 10)
+  assert.deepEqual(r.hits.map((h) => h.snippet), ['meaning', 'word']); assert.equal(r.strong, true)
+  for (const ai of [null, { embed: async () => { throw new Unreachable('x') } }]) {
+    const p = await findLines(db, ai, 'q', null, 10)
+    assert.deepEqual(p.hits.map((h) => h.snippet), ['word']); assert.equal(p.strong, null)
+  }
+})
+test('overview questions are recognised; out of AI, the exact words are shown', () => {
+  for (const q of ['What did we decide recently?', 'What did I promise to do?', 'What is the next deadline?', 'إيه آخر القرارات اللي أخدناها؟', 'أنا وعدت أعمل إيه؟', 'إيه أقرب deadline؟'])
+    assert.ok(isOverview(q), q)
+  assert.ok(!isOverview('Who fixes the OTP screen?'))
+  assert.equal(quotesOnly('budget?', sources).citations[0].quote, lines[0].text)
 })

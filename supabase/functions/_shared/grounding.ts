@@ -1,5 +1,5 @@
 // Nothing the model says is trusted until it is tied to a real transcript line.
-export type Line = { idx: number; text: string }
+export type Line = { idx: number; text: string; speaker?: number | null }
 
 const words = (t: string): string[] =>
   t.toLowerCase().normalize('NFKC').replace(/[\u064B-\u0652\u0640]/g, '')

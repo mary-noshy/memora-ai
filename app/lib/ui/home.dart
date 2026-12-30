@@ -94,7 +94,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 String statusText(BuildContext context, Session s) => switch (s.status) {
       'uploading' => context.t('Uploading', 'بيترفع'),
       'queued' => context.t('Waiting to be processed', 'مستني المعالجة'),
-      'transcribing' => context.t('Writing the transcript', 'بيكتب النص'),
+      'transcribing' => s.progress > 0 && s.progress < 1
+          ? context.t('Writing the transcript, ${(s.progress * 100).round()}%', 'بيكتب النص، ${(s.progress * 100).round()}%')
+          : context.t('Writing the transcript', 'بيكتب النص'),
       'summarizing' => context.t('Writing the summary', 'بيكتب الملخص'),
       'failed' => s.error == 'consent_required'
           ? context.t('Needs your AI permission in Settings', 'محتاج موافقتك على الذكاء الاصطناعي من الإعدادات')
@@ -112,6 +114,7 @@ class MemoriesTab extends StatefulWidget {
 class _MemoriesTabState extends State<MemoriesTab> {
   List<Session>? _sessions;
   List<Suggestion> _ideas = [];
+  List<Todo> _due = [];
   bool _failed = false, _more = false;
   Timer? _timer;
 
@@ -135,8 +138,8 @@ class _MemoriesTabState extends State<MemoriesTab> {
   Future<void> _load() async {
     try {
       final count = (_sessions?.length ?? 0) > 50 ? _sessions!.length : 50;
-      final (s, i) = await (app.repo.sessions(widget.ws, count: count), app.repo.suggestions(widget.ws)).wait;
-      if (mounted) setState(() { _sessions = s; _ideas = i; _failed = false; _more = s.length == count; });
+      final (s, i, d) = await (app.repo.sessions(widget.ws, count: count), app.repo.suggestions(widget.ws), app.repo.due(widget.ws)).wait;
+      if (mounted) setState(() { _sessions = s; _ideas = i; _due = d; _failed = false; _more = s.length == count; });
     } on Object {
       if (mounted) setState(() => _failed = true);
     }
@@ -171,6 +174,19 @@ class _MemoriesTabState extends State<MemoriesTab> {
             leading: const Icon(Icons.phone_android), title: Text(context.t('$waiting safe on this phone, waiting to upload', '$waiting محفوظ على الموبايل ومستني يترفع')),
             trailing: IconButton(tooltip: context.t('Upload now', 'ارفع دلوقتي'), icon: const Icon(Icons.refresh), onPressed: app.outbox.sync),
           )),
+        if (_due.isNotEmpty) ...[
+          _heading(context, context.t('Due today or late', 'مطلوب النهارده أو متأخر')),
+          for (final t in _due)
+            Card(clipBehavior: Clip.antiAlias, child: ListTile(
+              leading: Icon(Icons.event_outlined, color: context.colors.error),
+              title: Text(t.title, textDirection: directionOf(t.title)), subtitle: Text([?t.owner, context.day(t.due!)].join(' · ')),
+              trailing: IconButton(tooltip: context.t('Mark as done', 'خلصت'), icon: const Icon(Icons.check), onPressed: () async {
+                try { await app.repo.setDone(t.id, true); } on Object { if (context.mounted) context.sayFailed(); }
+                _load();
+              }),
+              onTap: t.sessionId == null ? null : () => openSession(context, t.sessionId!, segment: t.segment),
+            )),
+        ],
         if (_ideas.isNotEmpty) ...[
           _heading(context, context.t('Worth doing next', 'خطوات مقترحة')),
           for (final i in _ideas)

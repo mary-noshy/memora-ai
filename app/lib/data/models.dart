@@ -27,6 +27,8 @@ class Session {
         duration = Duration(seconds: j['duration_seconds'] ?? 0),
         summary = j['summary'],
         audioDeleted = j['audio_deleted_at'] != null,
+        progress = (j['progress'] as num? ?? 0).toDouble(),
+        speakerNames = (j['speaker_names'] as Map? ?? const {}).cast<String, String>(),
         decisions = _list(j['decisions']).map(Point.new).toList(),
         followUps = _list(j['follow_ups']).map(Point.new).toList();
   final String id, workspaceId, ownerId, title, status;
@@ -34,14 +36,17 @@ class Session {
   final DateTime startedAt;
   final Duration duration;
   final bool audioDeleted;
+  final double progress; // of the transcription, 0 to 1
+  final Map<String, String> speakerNames; // chosen by the user, by speaker number
   final List<Point> decisions, followUps;
   bool get ready => status == 'ready';
   bool get failed => status == 'failed';
 }
 
 class Segment {
-  Segment(Json j) : idx = j['idx'], start = Duration(seconds: (j['start_seconds'] as num).toInt()), text = j['text'];
+  Segment(Json j) : idx = j['idx'], start = Duration(seconds: (j['start_seconds'] as num).toInt()), text = j['text'], speaker = j['speaker'];
   final int idx;
+  final int? speaker; // guessed from the voice; null when unknown
   final Duration start;
   final String text;
 }

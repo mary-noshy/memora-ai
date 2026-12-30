@@ -1,13 +1,14 @@
 // Runs the real migrations in an in-process Postgres and attacks the access rules.
 import { PGlite } from '@electric-sql/pglite'
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm'
+import { vector } from '@electric-sql/pglite-pgvector'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const dir = new URL('../../supabase/migrations/', import.meta.url)
 const A = '00000000-0000-0000-0000-00000000000a', B = '00000000-0000-0000-0000-00000000000b'
-const db = new PGlite({ extensions: { pg_trgm } })
+const db = new PGlite({ extensions: { pg_trgm, vector } })
 
 // Minimal stand-ins for what Supabase provides.
 await db.exec(`
@@ -20,7 +21,7 @@ await db.exec(`
   create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text);
   alter table storage.objects enable row level security;
   create function storage.foldername(n text) returns text[] language sql immutable as $$ select (string_to_array(n,'/'))[1:array_length(string_to_array(n,'/'),1)-1] $$;
-  grant usage on schema public, auth, storage to anon, authenticated, service_role;
+  grant usage on schema public, auth, storage, extensions to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
   grant all on storage.objects to authenticated;
 `)
@@ -96,4 +97,31 @@ test('an Arabic question finds an English meeting through its keywords', async (
 })
 test('empty or hostile search text returns nothing instead of failing', async () => {
   for (const q of ['', '   ', `' | & ! :* \\`, 'the']) assert.equal((await as(A, 'select * from search_memory($1)', [q])).length, 0)
+})
+
+const vec = (...on) => JSON.stringify(Array.from({ length: 384 }, (_, i) => (on.includes(i) ? 1 : 0)))
+test('search by meaning is ordered by closeness and never crosses users or workspaces', async () => {
+  const { rows } = await db.query('select id, session_id, idx from segments')
+  const id = (s, idx) => rows.find((r) => r.session_id === s && r.idx === idx).id
+  await db.query('select set_embeddings($1, $2)', [[id(s1, 0), id(s1, 1), id(s2, 0)], [vec(1), vec(1, 2), vec(1)]])
+  const find = (u, ws, client) => as(u, 'select * from match_segments($1, $2)', [vec(1), ws], client)
+  assert.deepEqual((await find(A, aBusiness)).map((r) => r.segment_idx), [0, 1])
+  assert.deepEqual((await find(A, aPersonal, 'claude')).map((r) => r.session_id), [s2])
+  assert.equal((await find(A, null)).length, 3)
+  assert.equal((await find(B, null)).length + (await find(B, aBusiness)).length, 0)
+})
+test('users cannot see transcription jobs or change search vectors', async () => {
+  await db.query(`insert into speech_jobs (session_id, job_id) values ($1, 'secret')`, [s1])
+  await assert.rejects(as(A, 'select * from speech_jobs'), /permission denied/)
+  await assert.rejects(as(A, 'select set_embeddings($1, $2)', [[s1], [vec(1)]]), /permission denied/)
+})
+test('the owner can name speakers; another user and an assistant cannot', async () => {
+  const name = (u, client) => as(u, `update sessions set speaker_names = '{"1":"Sara"}' where id = $1 returning id`, [s1], client)
+  assert.equal((await name(B)).length, 0); assert.equal((await name(A, 'claude')).length, 0); assert.equal((await name(A)).length, 1)
+})
+test('a recording is taken once, and only by the server', async () => {
+  await db.query(`update sessions set status = 'queued' where id = $1`, [s2])
+  const take = async () => (await db.query('select * from claim_session($1, 170)', [s2])).rows
+  assert.equal((await take())[0].status, 'transcribing'); assert.equal((await take()).length, 0)
+  await assert.rejects(as(A, 'select * from claim_session($1, 170)', [s2]), /permission denied/)
 })

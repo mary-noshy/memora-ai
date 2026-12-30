@@ -8,9 +8,10 @@ A phone app that records conversations, turns them into transcripts, summaries a
 |---|---|
 | `app/` | Flutter app for Android and iOS |
 | `supabase/` | Database, access rules and server functions, including the MCP server |
+| `ai-server/` | Transcription, speaker labels and search by meaning, on an office PC without a GPU |
 | `web/` | Assistant approval page, password reset, privacy policy and terms |
 | `tests/` | Database access and server logic tests |
-| `docs/` | [Server setup](docs/SETUP.md) and [connecting Claude](docs/MCP.md) |
+| `docs/` | [Server setup](docs/SETUP.md), [how it works](docs/ARCHITECTURE.md) and [connecting Claude](docs/MCP.md) |
 
 ## Run the app
 Needs Flutter 3.50.4, Java 17 and the Android SDK.
@@ -35,6 +36,7 @@ Needs Node 24 or newer.
 cd app && flutter test
 cd ../tests/db && npm ci && node --test
 cd ../functions && npm ci && node --test
+cd ../../ai-server && pip install -r requirements-dev.txt && pytest
 ```
 
 ## Secrets

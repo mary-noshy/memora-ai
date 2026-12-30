@@ -7,7 +7,8 @@ export type Notes = {
   summary: string; keywords: string[]; decisions: Item[]; follow_ups: Item[]; tasks: Task[]; suggestions: Suggestion[]
 }
 
-const CHUNK_CHARS = 9000 // stays under the free per-minute token limit, Arabic included
+const CHUNK_CHARS = 9000 // for the backup service: stays under its free per-minute token limit, Arabic included
+export const WHOLE_CHARS = 120_000 // about three hours of talk: read in one call, which costs least and misses no context
 
 export function chunk(lines: Line[], max = CHUNK_CHARS): Line[][] {
   const out: Line[][] = []
@@ -26,6 +27,8 @@ Use only what was said. Never guess names, dates or numbers. Empty lists are cor
 Speakers often mix Arabic and English in one sentence. Write the way they speak: if the transcript is mostly Arabic, write Arabic
 and keep English terms, names and product words in English letters. If it is mostly English, write English. Never translate a quote.
 Every item needs "idx", the [number] of the line it comes from, and "quote", words copied exactly from that line.
+Lines may start with a label such as "Speaker 2:". Software guessed it from the voice. Use it to tell who said what, never copy it into a quote.
+"owner_name" is a name that was said for that person, else their label, else null.
 Return JSON:
 {"title": "max 8 words",
  "summary": "2-5 sentences",
@@ -36,8 +39,11 @@ Return JSON:
  "suggestions": [{"text":"one helpful next step the user may not have thought of","reason":"why, based on the line","idx","quote"}]}
 At most 2 suggestions.`
 
-export const extractInput = (lines: Line[], date: string) =>
-  `Conversation date: ${date}\n<transcript>\n${lines.map((l) => `[${l.idx}] ${l.text}`).join('\n')}\n</transcript>`
+export const extractInput = (lines: Line[], date: string) => {
+  const several = new Set(lines.map((l) => l.speaker).filter(Boolean)).size > 1
+  return `Conversation date: ${date}\n<transcript>\n${lines.map((l) =>
+    `[${l.idx}] ${several && l.speaker ? `Speaker ${l.speaker}: ` : ''}${l.text}`).join('\n')}\n</transcript>`
+}
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 const list = (v: unknown): any[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [])

@@ -1,5 +1,6 @@
 // MCP endpoint: https://<project>.supabase.co/functions/v1/mcp
-import { asCaller, json, must, projectUrl } from '../_shared/supabase.ts'
+import { aiServer, asCaller, json, must, projectUrl } from '../_shared/supabase.ts'
+import { findLines } from '../_shared/find.ts'
 import { handleRpc, type Memory } from '../_shared/mcp.ts'
 
 const META = '/.well-known/oauth-protected-resource'
@@ -28,7 +29,7 @@ Deno.serve(async (req) => {
   const { db } = caller // the caller's own token: row level security limits every query below
   const link = <T extends { session_id: string }>(r: T) => ({ id: r.session_id, ...r })
   const memory: Memory = {
-    search: async (q, ws, n) => (must(await db.rpc('search_memory', { q, ws, max_results: n })) as any[]).map(link),
+    search: async (q, ws, n) => (await findLines(db, aiServer(), q, ws, n)).hits.map(link),
     summarySearch: async (q, ws, n) => (must(await db.rpc('search_summaries', { q, ws, max_results: n })) as any[]).map(link),
     todoSearch: async (q, ws, status, n) => {
       let query = db.from('tasks').select('id, title, kind, owner_name, due_date, done, session_id, workspace_id, created_at')
@@ -39,12 +40,12 @@ Deno.serve(async (req) => {
     },
     fetch: async (id) => {
       const s = must(await db.from('sessions').select(
-        'id, title, workspace_id, started_at, duration_seconds, language, status, summary, decisions, follow_ups, tasks(title, kind, owner_name, due_date, done)')
+        'id, title, workspace_id, started_at, duration_seconds, language, status, summary, decisions, follow_ups, speaker_names, tasks(title, kind, owner_name, due_date, done)')
         .eq('id', id).maybeSingle())
       if (!s) return null
       const transcript: unknown[] = []
       for (let from = 0; ; from += 1000) {
-        const page = must(await db.from('segments').select('idx, start_seconds, text').eq('session_id', id).order('idx').range(from, from + 999))!
+        const page = must(await db.from('segments').select('idx, start_seconds, speaker, text').eq('session_id', id).order('idx').range(from, from + 999))!
         transcript.push(...page)
         if (page.length < 1000) return { ...s, transcript }
       }

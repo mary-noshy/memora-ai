@@ -28,7 +28,7 @@ class Repo {
 
   // ---- sessions ----
   static const _sessionFields =
-      'id, workspace_id, user_id, title, status, error, started_at, duration_seconds, summary, audio_deleted_at, decisions, follow_ups';
+      'id, workspace_id, user_id, title, status, error, started_at, duration_seconds, summary, audio_deleted_at, decisions, follow_ups, progress, speaker_names';
 
   Future<List<Session>> sessions(String ws, {int from = 0, int count = 50}) async => (await db
           .from('sessions').select(_sessionFields).eq('workspace_id', ws)
@@ -43,7 +43,7 @@ class Repo {
   Future<List<Segment>> transcript(String sessionId) async {
     final all = <Segment>[];
     while (true) {
-      final page = await db.from('segments').select('idx, start_seconds, text').eq('session_id', sessionId)
+      final page = await db.from('segments').select('idx, start_seconds, text, speaker').eq('session_id', sessionId)
           .order('idx').range(all.length, all.length + 999);
       all.addAll(page.map(Segment.new));
       if (page.length < 1000) return all;
@@ -51,6 +51,8 @@ class Repo {
   }
 
   Future<void> rename(String id, String title) => db.from('sessions').update({'title': title}).eq('id', id);
+
+  Future<void> nameSpeakers(String id, Map<String, String> names) => db.from('sessions').update({'speaker_names': names}).eq('id', id);
 
   Future<void> process(String id) async {
     await db.functions.invoke('process', body: {'session_id': id});
@@ -73,6 +75,14 @@ class Repo {
     var q = db.from('tasks').select().eq('workspace_id', ws);
     if (sessionId != null) q = q.eq('session_id', sessionId);
     return (await q.order('done').order('due_date', ascending: true, nullsFirst: false).order('created_at', ascending: false).limit(300))
+        .map(Todo.new).toList();
+  }
+
+  /// Open tasks due today or earlier. Read from saved data, so it costs no AI.
+  Future<List<Todo>> due(String ws) async {
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    return (await db.from('tasks').select().eq('workspace_id', ws).eq('done', false).lte('due_date', today)
+            .order('due_date', ascending: true).limit(5))
         .map(Todo.new).toList();
   }
 
