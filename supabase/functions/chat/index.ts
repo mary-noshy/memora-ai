@@ -3,7 +3,7 @@ import { admin, aiServer, asCaller, hasAiConsent, json, llm, must } from '../_sh
 import { RateLimited } from '../_shared/groq.ts'
 import { askAi } from '../_shared/llm.ts'
 import { findLines, type Hit } from '../_shared/find.ts'
-import { ANSWER_PROMPT, answerInput, isOverview, quotesOnly, type Source, validateAnswer } from '../_shared/answer.ts'
+import { ANSWER_PROMPT, answerInput, CHECK_PROMPT, checkInput, isOverview, needsCheck, quotesOnly, type Source, UNSURE, validateAnswer } from '../_shared/answer.ts'
 
 const EXPAND_PROMPT = `Give search words for finding the answer to a question in conversation transcripts.
 Include synonyms, in BOTH English and Arabic. Return JSON: {"words": ["up to 12 words"]}`
@@ -69,11 +69,11 @@ Deno.serve(async (req) => {
         add('decision', { session_id: s.id, segment_idx: d.segment_idx, title: s.title, date: s.started_at.slice(0, 10), text: `Decision: ${d.text}` })
       }
     }
-    // Each hit brings the lines around it: the answer is often the next sentence.
+    // Each hit brings the lines around it: in fast talk an answer is spread over several short lines.
     const top = hits.slice(0, 10)
     const windows = await Promise.all(top.map((h) =>
       db.from('segments').select('idx, text').eq('session_id', h.session_id)
-        .gte('idx', h.segment_idx - 1).lte('idx', h.segment_idx + 2).order('idx')))
+        .gte('idx', h.segment_idx - 3).lte('idx', h.segment_idx + 4).order('idx')))
     top.forEach((h, i) => add('line', {
       session_id: h.session_id, segment_idx: h.segment_idx, title: h.title, date: h.started_at.slice(0, 10),
       text: must(windows[i])!.map((g) => g.text).join(' '),
@@ -86,10 +86,17 @@ Deno.serve(async (req) => {
     const hopeless = strong === false && !byWord && !summaries.length && !overview
     let result
     try {
-      const raw = sources.length && !hopeless
-        ? await askAi(llm(), ANSWER_PROMPT, answerInput(question, earlier, sources, new Date().toISOString().slice(0, 10)), 1500)
-        : {}
+      const ask = () => askAi(llm(), ANSWER_PROMPT, answerInput(question, earlier, sources, new Date().toISOString().slice(0, 10)), 1500, fetch, 'medium')
+      const raw = !sources.length || hopeless ? {} : await ask().catch(async (e) => {
+        if (!(e instanceof RateLimited) || e.retryAfter > 15) throw e
+        await new Promise((r) => setTimeout(r, e.retryAfter * 1000 + 500)) // the per-minute limit clears quickly
+        return ask()
+      })
       result = validateAnswer(raw, sources, question)
+      if (result.found && needsCheck(result.answer)) {
+        const check = await askAi(llm(), CHECK_PROMPT, checkInput(question, result.answer, result.citations, sources), 800, fetch, 'medium')
+        if (check.supported !== true) result = { ...result, answer: UNSURE(question) }
+      }
     } catch (e) {
       if (!direct) throw e
       console.error('answered with quotes only', e instanceof Error ? e.message : 'unknown')

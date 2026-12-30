@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { quoteMatches, groundedIdx } from '../../supabase/functions/_shared/grounding.ts'
-import { chunk, extractInput, validateNotes } from '../../supabase/functions/_shared/extract.ts'
-import { isOverview, quotesOnly, validateAnswer } from '../../supabase/functions/_shared/answer.ts'
+import { chunk, extractInput, keepChosen, mergeInput, validateNotes } from '../../supabase/functions/_shared/extract.ts'
+import { checkInput, isOverview, needsCheck, quotesOnly, validateAnswer } from '../../supabase/functions/_shared/answer.ts'
 import { chatJson, transcribe, RateLimited, CHAT_MODELS, EGYPTIAN_HINT } from '../../supabase/functions/_shared/groq.ts'
 import { AiServer, Unreachable } from '../../supabase/functions/_shared/ai_server.ts'
 import { speechStep } from '../../supabase/functions/_shared/speech_job.ts'
@@ -168,6 +168,31 @@ test('dates and language are given to the AI, and a date in the wrong year is co
   const ar = extractInput([{ idx: 0, text: 'هنبعت الـ proposal بكرة' }], '2026-12-30')
   assert.match(ar, /Wednesday 2026-12-30\. Next days: tomorrow, Thursday 2026-12-31/); assert.match(ar, /Egyptian Arabic/)
   assert.doesNotMatch(extractInput(lines.slice(0, 1), '2026-12-30'), /Egyptian/)
-  const due = (due_date) => validateNotes({ tasks: [item(0, 'marketing budget', { due_date })] }, lines, '2026-12-30').tasks[0].due_date
+  const due = (due_date) => validateNotes({ tasks: [item(1, 'هتبعت العقد', { due_date })] }, lines, '2026-12-30').tasks[0].due_date
   assert.deepEqual(['2026-01-07', '2027-01-07', '2026-12-20', '2026-12-31'].map(due), ['2027-01-07', '2027-01-07', '2026-12-20', '2026-12-31'])
+})
+test('a deadline nobody said is dropped; the task stays', () => {
+  const due = (text) => validateNotes({ tasks: [item(0, text, { due_date: '2027-01-05' })] }, [{ idx: 0, text }], '2026-12-30').tasks.map((t) => t.due_date)
+  for (const t of ['I will send it on Tuesday', 'send it next week please', 'هبعته يوم التلات', 'finish it by the 5th', 'خلصه بكرة']) assert.deepEqual(due(t), ['2027-01-05'], t)
+  for (const t of ['We only needed one computer', 'I think there were too many slides', 'we may use twelve buttons, next slide', 'هنغير لون الزرار']) assert.deepEqual(due(t), [null], t)
+})
+test('merging can only choose among checked items, never add or reword', () => {
+  const n = (k) => ({ summary: k, decisions: [{ text: k + '1', segment_idx: 0 }, { text: k + '2', segment_idx: 1 }], follow_ups: [], tasks: [] })
+  assert.match(mergeInput([n('a'), n('b')]), /3\. b1/)
+  assert.deepEqual(keepChosen([n('a'), n('b')], { decisions: [1, 4, 99, 'new decision'] }).decisions.map((d) => d.text), ['a1', 'b2'])
+  assert.equal(keepChosen([n('a'), n('b')], {}).decisions.length, 4)
+})
+test('a model that writes broken JSON or gets too much text is skipped, not fatal', async () => {
+  for (const bad of [json({ error: { code: 'json_validate_failed' } }, 400), json({}, 413)]) {
+    let n = 0
+    assert.deepEqual(await chatJson('k', 's', 'u', 10, async () => (n++ ? reply('{"a":1}') : bad)), { a: 1 })
+  }
+  await assert.rejects(chatJson('k', 's', 'u', 10, async () => json({}, 413)), (e) => !(e instanceof RateLimited))
+  await assert.rejects(chatJson('k', 's', 'u', 10, async () => json({}, 401)), /401/)
+})
+test('answers with numbers are checked against only the sources they cite', () => {
+  assert.ok(needsCheck('It costs 4.3 euros')); assert.ok(needsCheck('٤٠ ألف')); assert.ok(!needsCheck('In Alexandria'))
+  const two = [...sources, { ...sources[0], ref: 'S2', segment_idx: 5, text: 'other line' }]
+  const c = checkInput('q', 'a', [{ session_id: 'a', segment_idx: 0 }], two)
+  assert.match(c, /40,000 pounds/); assert.doesNotMatch(c, /other line/)
 })

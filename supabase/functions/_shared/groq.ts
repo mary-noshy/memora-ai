@@ -1,7 +1,8 @@
 // Groq: the backup for transcription and for writing. Our AI server and Cloudflare come first.
 const BASE = 'https://api.groq.com/openai/v1'
 // Each model has its own free quota, so a busy one falls through to the next.
-export const CHAT_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']
+// 20b is last: on a real Egyptian interview it often left out part of the answer; the other two did not.
+export const CHAT_MODELS = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b']
 export const SPEECH_MODELS = ['whisper-large-v3', 'whisper-large-v3-turbo']
 
 export class RateLimited extends Error {
@@ -11,7 +12,7 @@ export class RateLimited extends Error {
 
 async function firstAvailable(models: string[], key: string, path: string,
   body: (model: string) => { body: BodyInit; headers?: Record<string, string> }, doFetch: typeof fetch) {
-  let wait = Infinity
+  let wait = Infinity, failure = ''
   for (const model of models) {
     const { body: b, headers } = body(model)
     const res = await doFetch(BASE + path, {
@@ -23,18 +24,22 @@ async function firstAvailable(models: string[], key: string, path: string,
       wait = Math.min(wait, Number(res.headers.get('retry-after')) || 60)
       continue
     }
-    throw new Error(`AI provider error ${res.status}: ${detail}`)
+    failure = `AI provider error ${res.status}: ${detail}`
+    // Too long for this model, or it wrote broken JSON: another model may manage.
+    if (res.status === 413 || detail.includes('json_validate_failed')) continue
+    throw new Error(failure)
   }
+  if (wait === Infinity) throw new Error(failure)
   throw new RateLimited(Math.ceil(wait))
 }
 
 export async function chatJson(key: string, system: string, user: string, maxTokens = 2000,
-  doFetch: typeof fetch = fetch): Promise<Record<string, unknown>> {
+  doFetch: typeof fetch = fetch, effort: 'low' | 'medium' = 'low'): Promise<Record<string, unknown>> {
   const out = await firstAvailable(CHAT_MODELS, key, '/chat/completions', (model) => ({
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       model, temperature: 0.1, max_completion_tokens: maxTokens, response_format: { type: 'json_object' },
-      ...(model.startsWith('openai/') && { reasoning_effort: 'low' }),
+      ...(model.startsWith('openai/') && { reasoning_effort: effort }),
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     }),
   }), doFetch)

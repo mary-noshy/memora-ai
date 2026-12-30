@@ -4,7 +4,7 @@ import { RateLimited, transcribe } from '../_shared/groq.ts'
 import { askAi, cloudflareJson } from '../_shared/llm.ts'
 import { speechStep } from '../_shared/speech_job.ts'
 import type { AiServer } from '../_shared/ai_server.ts'
-import { chunk, EXTRACT_PROMPT, extractInput, MERGE_PROMPT, validateNotes, WHOLE_CHARS } from '../_shared/extract.ts'
+import { chunk, EXTRACT_PROMPT, extractInput, keepChosen, MERGE_PROMPT, mergeInput, validateNotes, WHOLE_CHARS } from '../_shared/extract.ts'
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void }
 const LEASE_SECONDS = 170 // longer than the 150 s a function may live
@@ -125,21 +125,21 @@ async function run(db: SupabaseClient, id: string) {
     while (notes.length < chunks.length) {
       if (Date.now() > deadline) return void (await requeue(0))
       const c = chunks[notes.length]
-      notes.push(validateNotes(await askAi(ask, EXTRACT_PROMPT, extractInput(c, day)), c, day))
+      notes.push(validateNotes(await askAi(ask, EXTRACT_PROMPT, extractInput(c, day, notes.flatMap((n) => n.decisions.map((d) => d.text)))), c, day))
       must(await db.from('sessions').update({ chunk_notes: notes }).eq('id', id))
     }
-    let { title, summary } = notes[0]
+    let { title, summary } = notes[0], kept = keepChosen(notes, {})
     if (notes.length > 1) {
-      const m = await askAi(ask, MERGE_PROMPT, notes.map((n, i) => `Part ${i + 1}: ${n.summary}`).join('\n'))
+      const m = await askAi(ask, MERGE_PROMPT, mergeInput(notes), 2000, fetch, 'medium')
       if (typeof m.title === 'string') title = m.title.slice(0, 120)
       if (typeof m.summary !== 'string') throw new Error('AI returned no summary')
-      summary = m.summary
+      summary = m.summary; kept = keepChosen(notes, m)
     }
 
     const where = { session_id: id, workspace_id: s.workspace_id }
     must(await db.from('tasks').delete().eq('session_id', id))
     must(await db.from('suggestions').delete().eq('session_id', id))
-    const tasks = notes.flatMap((n) => n.tasks), suggestions = notes.flatMap((n) => n.suggestions).slice(0, 5)
+    const tasks = kept.tasks, suggestions = notes.flatMap((n) => n.suggestions).slice(0, 5)
     if (tasks.length) {
       must(await db.from('tasks').insert(tasks.map(({ text, segment_idx, ...t }) =>
         ({ ...where, ...t, title: text, source_segment_idx: segment_idx }))))
@@ -152,7 +152,7 @@ async function run(db: SupabaseClient, id: string) {
       status: 'ready', next_attempt_at: null, attempts: 0, chunk_notes: [], summary,
       ...(s.title === 'New memory' && title && { title }), // never overwrite a title the user chose
       keywords: [...new Set(notes.flatMap((n) => n.keywords))].join(' '),
-      decisions: notes.flatMap((n) => n.decisions), follow_ups: notes.flatMap((n) => n.follow_ups),
+      decisions: kept.decisions, follow_ups: kept.follow_ups,
     }).eq('id', id))
     await fillVectors(db, ai, id, 20)
   } catch (e) {

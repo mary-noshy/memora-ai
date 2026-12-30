@@ -35,14 +35,14 @@ export async function cloudflareJson(cf: NonNullable<Llm['cloudflare']>, system:
 }
 
 export async function askAi(llm: Llm, system: string, user: string, maxTokens = 2000,
-  doFetch: typeof fetch = fetch): Promise<Record<string, unknown>> {
+  doFetch: typeof fetch = fetch, effort: 'low' | 'medium' = 'low'): Promise<Record<string, unknown>> {
   let first: unknown = new Error('No AI provider is set up')
   if (llm.cloudflare) {
     try { return await cloudflareJson(llm.cloudflare, system, user, maxTokens, 40, doFetch) }
     catch (e) { first = e; console.error('cloudflare failed', e instanceof Error ? e.message : 'unknown') }
   }
   if (!llm.groq) throw first
-  try { return await chatJson(llm.groq, system, user, maxTokens, doFetch) }
+  try { return await chatJson(llm.groq, system, user, maxTokens, doFetch, effort) }
   catch (e) {
     if (e instanceof RateLimited && first instanceof RateLimited) throw new RateLimited(Math.min(e.retryAfter, first.retryAfter))
     throw e
