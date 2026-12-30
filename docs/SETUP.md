@@ -20,12 +20,12 @@ Copy `supabase/.env.example` to `supabase/.env` and fill in:
 - `GROQ_SPEECH_BACKUP`: `off` means audio never goes to Groq, and recordings wait while the office PC is off
 - `CRON_SECRET`: a long random string you make up
 
-`.env` is ignored by git. Never send it in a chat. Then, from the project folder:
+`.env` is ignored by git. Never send it in a chat. Then, from the project folder (Supabase CLI version 3, which asks before each change to the live project):
 
 ```
 npx supabase login
-npx supabase link --project-ref YOUR-PROJECT-REF
-npx supabase db push
+npx supabase link YOUR-PROJECT-REF
+npx supabase db push --remote
 npx supabase secrets set --env-file supabase/.env
 npx supabase functions deploy --use-api
 ```
