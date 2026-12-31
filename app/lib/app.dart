@@ -108,11 +108,19 @@ Future<bool> confirm(BuildContext context, {required String title, required Stri
 
 ThemeData theme(Brightness b) {
   final light = b == Brightness.light;
-  final c = ColorScheme.fromSeed(seedColor: const Color(0xFF0F6B5C), brightness: b).copyWith(
-    primary: light ? const Color(0xFF0F6B5C) : const Color(0xFF6FD3BD),
-    surface: light ? const Color(0xFFF6F5F1) : const Color(0xFF111614),
-    surfaceContainerLow: light ? Colors.white : const Color(0xFF1A211F),
-    tertiary: light ? const Color(0xFF9A5B13) : const Color(0xFFF0B56B),
+  // Logo colours: purple leads, mint marks what is selected, blue marks business and sources.
+  final c = ColorScheme.fromSeed(seedColor: const Color(0xFF68349A), brightness: b).copyWith(
+    primary: light ? const Color(0xFF68349A) : const Color(0xFFC9B6E4),
+    onPrimary: light ? const Color(0xFFFFFFFF) : const Color(0xFF2A1242),
+    primaryContainer: light ? const Color(0xFFECE4F5) : const Color(0xFF4A2273),
+    onPrimaryContainer: light ? const Color(0xFF3D1C5E) : const Color(0xFFECE4F5),
+    secondaryContainer: light ? const Color(0xFFB5F0D3) : const Color(0xFF0D5A37),
+    onSecondaryContainer: light ? const Color(0xFF0D5A37) : const Color(0xFFB5F0D3),
+    tertiary: light ? const Color(0xFF0077CC) : const Color(0xFF5CC3F5),
+    surface: light ? const Color(0xFFF4F1F8) : const Color(0xFF150A24),
+    surfaceContainerLow: light ? const Color(0xFFFFFFFF) : const Color(0xFF241338),
+    onSurface: light ? const Color(0xFF1E0F33) : const Color(0xFFF4F1F8),
+    onSurfaceVariant: light ? const Color(0xFF5E5672) : const Color(0xFFC3B8D2),
   );
   return ThemeData(
     colorScheme: c,
